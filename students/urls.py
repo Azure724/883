@@ -7,6 +7,14 @@ urlpatterns = [
     path('logout/', views.logout, name='logout'),
     # 首页
     path('', views.index, name='index'),
+    # Teaching Mechanical Arm
+    path('robot-arm/', views.robot_arm, name='robot_arm'),
+    path('api/arm-control/', views.arm_control, name='arm_control'),
+    path('api/arm-status/', views.arm_status, name='arm_status'),
+    path('api/start-realsense/', views.start_realsense_tracking, name='start_realsense_tracking'),
+    path('api/stop-realsense/', views.stop_realsense_tracking, name='stop_realsense_tracking'),
+    path('api/save-expression/', views.save_expression_data, name='save_expression_data'),
+    path('api/get-acceptance-data/', views.get_student_acceptance_data, name='get_student_acceptance_data'),
     
     # 学生管理
     path('students/', views.student_list, name='student_list'),
@@ -39,6 +47,7 @@ urlpatterns = [
     path('ai-dashboard/', views.ai_learning_dashboard, name='ai_learning_dashboard'),
     path('student-ai-analysis/<str:student_id>/', views.student_ai_analysis, name='student_ai_analysis'),
     path('ai-intervention-dashboard/', views.ai_intervention_dashboard, name='ai_intervention_dashboard'),
+    path('generate-intervention-plan/', views.generate_intervention_plan, name='generate_intervention_plan'),
     
     # AJAX接口
     path('api/course-students/', views.get_course_students, name='get_course_students'),
@@ -46,4 +55,7 @@ urlpatterns = [
     
     # 数据同步
     path('sync/', views.sync_data, name='sync_data'),
+
+    # Student AI Analysis
+    path('my-ai-analysis/', views.my_ai_analysis, name='my_ai_analysis'),
 ]

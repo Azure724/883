@@ -6,6 +6,7 @@ from django.contrib.auth.decorators import login_required
 from django.db.models import Q, Avg, Max, Min, Count
 from django.views.decorators.http import require_http_methods
 from django.core.paginator import Paginator
+from django.utils import timezone
 from datetime import datetime, date
 import json
 
@@ -86,6 +87,324 @@ def index(request):
     })
 
 
+@teacher_required
+def robot_arm(request):
+    """Teaching Mechanical Arm module page with face tracking."""
+    return render(request, 'students/robot_arm.html')
+
+
+@teacher_required
+@require_http_methods(["POST"])
+def arm_control(request):
+    """机械臂控制API接口"""
+    try:
+        import json
+        data = json.loads(request.body)
+
+        command = data.get('command', '')
+        position = data.get('position', {})
+
+        # 这里应该与实际的机械臂硬件通信
+        # 目前返回模拟响应
+        response_data = {
+            'status': 'success',
+            'message': f'Command {command} executed',
+            'position': position,
+            'timestamp': timezone.now().isoformat()
+        }
+
+        # 根据不同的命令执行不同的操作
+        if command == 'connect':
+            # 模拟连接机械臂
+            response_data['message'] = 'Mechanical arm connected successfully'
+            response_data['arm_status'] = 'connected'
+
+        elif command == 'move':
+            # 模拟移动机械臂到指定位置
+            x = position.get('x', 0)
+            y = position.get('y', 0)
+            z = position.get('z', 0)
+            response_data['message'] = f'Arm moved to position ({x}, {y}, {z})'
+
+        elif command == 'calibrate':
+            # 模拟校准机械臂
+            response_data['message'] = 'Arm calibration completed'
+            response_data['calibration_status'] = 'success'
+
+        elif command == 'gripper':
+            # 控制机械爪
+            action = position.get('gripper', 'open')
+            response_data['message'] = f'Gripper {action} action executed'
+            response_data['gripper_status'] = action
+
+        elif command == 'track_face':
+            # 人脸追踪模式
+            face_position = position.get('face_position', {})
+            response_data['message'] = 'Face tracking mode activated'
+            response_data['tracking_active'] = True
+
+        return JsonResponse(response_data)
+
+    except json.JSONDecodeError:
+        return JsonResponse({
+            'status': 'error',
+            'message': 'Invalid JSON data'
+        }, status=400)
+    except Exception as e:
+        return JsonResponse({
+            'status': 'error',
+            'message': str(e)
+        }, status=500)
+
+
+@teacher_required
+@require_http_methods(["GET"])
+def arm_status(request):
+    """获取机械臂状态"""
+    try:
+        # 这里应该读取实际的机械臂状态
+        # 目前返回模拟状态
+        status_data = {
+            'status': 'connected',
+            'position': {'x': 0, 'y': 0, 'z': 0},
+            'gripper_status': 'closed',
+            'calibration_status': 'calibrated',
+            'tracking_active': False,
+            'last_command': None,
+            'timestamp': timezone.now().isoformat()
+        }
+
+        return JsonResponse(status_data)
+
+    except Exception as e:
+        return JsonResponse({
+            'status': 'error',
+            'message': str(e)
+        }, status=500)
+
+
+@teacher_required
+@require_http_methods(["POST"])
+def start_realsense_tracking(request):
+    """启动RealSense人脸追踪功能"""
+    try:
+        import json
+        import subprocess
+        import os
+        import threading
+        import time
+
+        data = json.loads(request.body)
+        server_address = data.get('server_address', 'localhost:8000')
+
+        # RealSense项目路径
+        realsense_project_path = r"C:\Users\ZhuanZ\CCNU_Robot\Exoskeleton-Robot"
+        main_example_path = os.path.join(realsense_project_path, "RealSense", "main_example.py")
+
+        # 检查RealSense项目是否存在
+        if not os.path.exists(main_example_path):
+            return JsonResponse({
+                'status': 'error',
+                'message': f'RealSense模块未找到: {main_example_path}'
+            }, status=404)
+
+        def run_realsense_script():
+            """在后台线程中运行RealSense脚本"""
+            try:
+                # 构建命令
+                command = [
+                    'python', main_example_path,
+                    '--server', server_address,
+                    '--function', '15'  # 功能15 - 人脸识别
+                ]
+
+                # 设置工作目录为RealSense项目目录
+                cwd = os.path.dirname(main_example_path)
+
+                # 运行脚本
+                process = subprocess.Popen(
+                    command,
+                    cwd=cwd,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    creationflags=subprocess.CREATE_NEW_CONSOLE if os.name == 'nt' else 0
+                )
+
+                # 等待进程启动
+                time.sleep(2)
+
+                # 检查进程是否正常运行
+                if process.poll() is None:
+                    print(f"RealSense脚本已启动，PID: {process.pid}")
+                    return True
+                else:
+                    stdout, stderr = process.communicate()
+                    print(f"RealSense脚本启动失败: {stderr}")
+                    return False
+
+            except Exception as e:
+                print(f"运行RealSense脚本时出错: {str(e)}")
+                return False
+
+        # 在后台线程中运行RealSense脚本
+        thread = threading.Thread(target=run_realsense_script, daemon=True)
+        thread.start()
+
+        return JsonResponse({
+            'status': 'success',
+            'message': f'RealSense人脸追踪已启动，服务器地址: {server_address}',
+            'server_address': server_address,
+            'function_id': '15'
+        })
+
+    except json.JSONDecodeError:
+        return JsonResponse({
+            'status': 'error',
+            'message': 'Invalid JSON data'
+        }, status=400)
+    except Exception as e:
+        return JsonResponse({
+            'status': 'error',
+            'message': str(e)
+        }, status=500)
+
+
+@teacher_required
+@require_http_methods(["POST"])
+def stop_realsense_tracking(request):
+    """停止RealSense人脸追踪功能"""
+    try:
+        import subprocess
+
+        # 在Windows上查找并终止python进程
+        if os.name == 'nt':
+            # 查找运行main_example.py的进程
+            find_command = 'tasklist /fi "imagename eq python.exe" /fo csv'
+            result = subprocess.run(find_command, capture_output=True, text=True, shell=True)
+
+            # 解析输出并终止相关进程
+            for line in result.stdout.split('\n'):
+                if 'main_example.py' in line:
+                    try:
+                        pid = line.split(',')[1].strip('"')
+                        subprocess.run(f'taskkill /PID {pid} /F', shell=True)
+                        print(f"已终止进程 PID: {pid}")
+                    except:
+                        pass
+
+        return JsonResponse({
+            'status': 'success',
+            'message': 'RealSense人脸追踪已停止'
+        })
+
+    except Exception as e:
+        return JsonResponse({
+            'status': 'error',
+            'message': str(e)
+        }, status=500)
+
+
+@teacher_required
+@require_http_methods(["POST"])
+def save_expression_data(request):
+    """保存学生表情分析数据到数据库"""
+    try:
+        import json
+        from decimal import Decimal
+
+        data = json.loads(request.body)
+
+        student_id = data.get('student_id')
+        if not student_id:
+            return JsonResponse({
+                'status': 'error',
+                'message': 'Student ID is required'
+            }, status=400)
+
+        # 创建并保存到数据库
+        acceptance_data = StudentAcceptanceData.objects.create(
+            student_id=student_id,
+            acceptance_level=data.get('acceptance_level', 0),
+            attention_level=data.get('attention_level', 0),
+            engagement_score=data.get('engagement_score', 0),
+            dominant_expression=data.get('dominant_expression', 'neutral'),
+            confidence=Decimal(str(data.get('confidence', 0))),
+            session_id=data.get('session_id', 'default_session'),
+            teacher=request.user if request.user.is_authenticated else None
+        )
+
+        print(f"Expression data saved for student {student_id}: {acceptance_data.dominant_expression}")
+
+        return JsonResponse({
+            'status': 'success',
+            'message': 'Expression data saved successfully to database',
+            'data': {
+                'id': acceptance_data.id,
+                'student_id': acceptance_data.student_id,
+                'acceptance_level': acceptance_data.acceptance_level,
+                'timestamp': acceptance_data.timestamp.isoformat()
+            }
+        })
+
+    except json.JSONDecodeError:
+        return JsonResponse({
+            'status': 'error',
+            'message': 'Invalid JSON data'
+        }, status=400)
+    except Exception as e:
+        return JsonResponse({
+            'status': 'error',
+            'message': str(e)
+        }, status=500)
+
+
+@teacher_required
+@require_http_methods(["GET"])
+def get_student_acceptance_data(request):
+    """获取学生接受度数据"""
+    try:
+        student_id = request.GET.get('student_id')
+        if not student_id:
+            return JsonResponse({
+                'status': 'error',
+                'message': 'Student ID is required'
+            }, status=400)
+
+        # 获取最近24小时的数据
+        from datetime import timedelta
+        time_threshold = timezone.now() - timedelta(hours=24)
+
+        acceptance_data = StudentAcceptanceData.objects.filter(
+            student_id=student_id,
+            timestamp__gte=time_threshold
+        ).order_by('-timestamp')
+
+        data = []
+        for record in acceptance_data:
+            data.append({
+                'id': record.id,
+                'acceptance_level': record.acceptance_level,
+                'attention_level': record.attention_level,
+                'engagement_score': record.engagement_score,
+                'dominant_expression': record.dominant_expression,
+                'confidence': float(record.confidence),
+                'timestamp': record.timestamp.isoformat()
+            })
+
+        return JsonResponse({
+            'status': 'success',
+            'data': data,
+            'count': len(data)
+        })
+
+    except Exception as e:
+        return JsonResponse({
+            'status': 'error',
+            'message': str(e)
+        }, status=500)
+
+
 # 学生信息管理
 @teacher_required
 def student_list(request):
@@ -142,7 +461,7 @@ def student_add(request):
             student.save()
             student.save_to_file()  # 保存到文件
             messages.success(request, '学生信息添加成功！')
-            return redirect('student_list')
+            return redirect('students:student_list')
         except ValueError as e:
             messages.error(request, f'数据格式错误：{str(e)}')
         except Exception as e:
@@ -173,7 +492,7 @@ def student_edit(request, student_id):
             student.save()
             student.save_to_file()
             messages.success(request, '学生信息修改成功！')
-            return redirect('student_list')
+            return redirect('students:student_list')
         except Exception as e:
             messages.error(request, f'修改失败：{str(e)}')
     
@@ -271,7 +590,7 @@ def course_add(request):
             course.save()
             course.save_to_file()
             messages.success(request, '课程信息添加成功！')
-            return redirect('course_list')
+            return redirect('students:course_list')
         except Exception as e:
             messages.error(request, f'添加失败：{str(e)}')
     
@@ -291,7 +610,7 @@ def course_edit(request, course_id):
             course.save()
             course.save_to_file()
             messages.success(request, '课程信息修改成功！')
-            return redirect('course_list')
+            return redirect('students:course_list')
         except Exception as e:
             messages.error(request, f'修改失败：{str(e)}')
     
@@ -444,7 +763,7 @@ def score_batch_input(request):
                         continue
             
             messages.success(request, f'成功录入 {success_count} 条成绩！')
-            return redirect('score_list')
+            return redirect('students:score_list')
         except Course.DoesNotExist:
             messages.error(request, '课程不存在！')
     
@@ -495,7 +814,7 @@ def score_single_input(request):
             
             score_obj.save_to_file()
             messages.success(request, '成绩录入成功！')
-            return redirect('score_single_input')
+            return redirect('students:score_single_input')
         except (Student.DoesNotExist, Course.DoesNotExist):
             messages.error(request, '学生或课程不存在！')
         except ValueError:
@@ -524,13 +843,13 @@ def score_edit(request, score_id):
             score.save()
             score.save_to_file()
             messages.success(request, '成绩修改成功！')
-            return redirect('score_list')
+            return redirect('students:score_list')
         except ValueError:
             messages.error(request, '成绩格式不正确！')
         except Exception as e:
             messages.error(request, f'修改失败：{str(e)}')
     
-    return render(request, 'students/score_edit.html', {'score': score})
+    return render(request, 'students/score_form.html', {'score': score})
 
 
 @teacher_required
@@ -928,5 +1247,277 @@ def student_ai_analysis(request, student_id):
 @teacher_required
 def ai_intervention_dashboard(request):
     """AI教学干预仪表板"""
-    # 这里可以添加实际的干预数据处理逻辑
-    return render(request, 'students/ai_intervention_dashboard.html')
+    # Get all students for the dropdown
+    students = Student.objects.all().order_by('student_id')
+    return render(request, 'students/ai_intervention_dashboard.html', {'students': students})
+
+
+@teacher_required
+def generate_intervention_plan(request):
+    """Generate intervention plan based on latest student course score data"""
+    if request.method != 'POST':
+        return JsonResponse({'success': False, 'message': 'Invalid request method'})
+
+    try:
+        student_id = request.POST.get('student_id')
+        if not student_id:
+            return JsonResponse({'success': False, 'message': 'Student ID is required'})
+
+        student = get_object_or_404(Student, student_id=student_id)
+
+        # Collect latest course score data
+        scores = Score.objects.filter(student=student).select_related('course').order_by('-date')
+
+        if not scores.exists():
+            return JsonResponse({
+                'success': False,
+                'message': f'No score data available for student {student_id}'
+            })
+
+        # Analyze student performance and generate intervention plan
+        intervention_plan = generate_intervention_recommendations(student, scores)
+
+        return JsonResponse({
+            'success': True,
+            'intervention_plan': intervention_plan
+        })
+
+    except Student.DoesNotExist:
+        return JsonResponse({'success': False, 'message': 'Student not found'})
+    except Exception as e:
+        return JsonResponse({'success': False, 'message': f'Error generating intervention plan: {str(e)}'})
+
+
+def generate_intervention_recommendations(student, scores):
+    """
+    Generate personalized intervention recommendations based on student performance
+    """
+    # Calculate key metrics
+    avg_score = scores.aggregate(avg=Avg('score'))['avg'] or 0
+    recent_scores = scores[:10]  # Last 10 scores
+    recent_avg = sum(s.score for s in recent_scores) / len(recent_scores) if recent_scores else 0
+
+    # Group scores by course
+    course_performance = {}
+    for score in scores:
+        if score.course.course_id not in course_performance:
+            course_performance[score.course.course_id] = []
+        course_performance[score.course.course_id].append(score.score)
+
+    # Calculate course averages
+    course_averages = {}
+    for course_id, course_scores in course_performance.items():
+        course_averages[course_id] = sum(course_scores) / len(course_scores)
+
+    # Identify struggling courses (below 70)
+    struggling_courses = []
+    for course_id, avg in course_averages.items():
+        if avg < 70:
+            course_obj = scores.filter(course__course_id=course_id).first().course
+            struggling_courses.append({
+                'course_id': course_id,
+                'course_name': course_obj.course_name,
+                'average_score': avg,
+                'latest_score': course_performance[course_id][-1] if course_performance[course_id] else 0
+            })
+
+    # Sort struggling courses by severity (lowest average first)
+    struggling_courses.sort(key=lambda x: x['average_score'])
+
+    # Generate intervention plan based on performance
+    intervention_plan = {
+        'student_info': {
+            'student_id': student.student_id,
+            'name': student.name,
+            'overall_average': round(avg_score, 1),
+            'recent_performance': round(recent_avg, 1),
+            'total_courses': len(course_averages),
+            'struggling_courses_count': len(struggling_courses)
+        },
+        'priority_level': 'high' if len(struggling_courses) >= 3 else 'medium' if len(struggling_courses) >= 1 else 'low',
+        'interventions': []
+    }
+
+    # Generate specific interventions for struggling courses
+    for i, course in enumerate(struggling_courses[:5]):  # Top 5 struggling courses
+        priority = 'Critical' if i == 0 and course['average_score'] < 60 else 'High' if i < 2 else 'Medium'
+
+        intervention = {
+            'title': f"{course['course_name']} Performance Improvement",
+            'priority': priority,
+            'category': 'Academic Support',
+            'description': f"Student is struggling with {course['course_name']} (Avg: {course['average_score']:.1f}, Latest: {course['latest_score']:.1f})",
+            'actions': generate_course_specific_actions(course['average_score'], course['course_name']),
+            'resources': generate_course_resources(course['course_name'], course['average_score']),
+            'timeline': '4-6 weeks',
+            'success_criteria': f"Improve average score to 75+ in {course['course_name']}",
+            'responsible_teacher': 'Subject Teacher',
+            'progress_monitoring': 'Weekly assessment reviews'
+        }
+        intervention_plan['interventions'].append(intervention)
+
+    # Add general academic support if overall performance is low
+    if avg_score < 65:
+        intervention_plan['interventions'].append({
+            'title': 'Overall Academic Performance Enhancement',
+            'priority': 'High',
+            'category': 'General Support',
+            'description': f"Student needs comprehensive academic support (Overall Average: {avg_score:.1f})",
+            'actions': [
+                'Schedule twice-weekly tutoring sessions',
+                'Implement daily study schedule monitoring',
+                'Provide study skills workshops',
+                'Create peer study groups',
+                'Weekly progress meetings with academic advisor'
+            ],
+            'resources': [
+                'Study skills development resources',
+                'Time management tools',
+                'Peer tutoring program',
+                'Academic success workshops'
+            ],
+            'timeline': '8-12 weeks',
+            'success_criteria': 'Achieve overall average of 70+',
+            'responsible_teacher': 'Academic Advisor',
+            'progress_monitoring': 'Bi-weekly comprehensive reviews'
+        })
+
+    # Add motivation support if recent performance declined
+    if len(recent_scores) >= 10:
+        # Convert to list to enable negative indexing
+        scores_list = list(recent_scores)
+        early_recent = scores_list[-5:]  # Last 5 scores (earlier in time)
+        late_recent = scores_list[:5]    # First 5 scores (more recent)
+        early_avg = sum(s.score for s in early_recent) / len(early_recent)
+        late_avg = sum(s.score for s in late_recent) / len(late_recent)
+
+        if late_avg < early_avg - 10:  # Decline of 10+ points
+            intervention_plan['interventions'].append({
+                'title': 'Motivation and Engagement Support',
+                'priority': 'Medium',
+                'category': 'Behavioral Support',
+                'description': f'Student shows declining performance trend (From {early_avg:.1f} to {late_avg:.1f})',
+                'actions': [
+                    'Conduct motivational counseling session',
+                    'Set achievable short-term goals',
+                    'Identify and address learning barriers',
+                    'Implement positive reinforcement strategies',
+                    'Engage parents/guardians in support plan'
+                ],
+                'resources': [
+                    'Student counseling services',
+                    'Goal-setting worksheets',
+                    'Motivation tracking tools',
+                    'Parent communication templates'
+                ],
+                'timeline': '6-8 weeks',
+                'success_criteria': 'Reverse declining trend and show improvement',
+                'responsible_teacher': 'School Counselor',
+                'progress_monitoring': 'Weekly motivation and engagement assessments'
+            })
+
+    return intervention_plan
+
+
+def generate_course_specific_actions(average_score, course_name):
+    """Generate specific actions based on course performance"""
+    actions = []
+
+    if average_score < 50:
+        actions.extend([
+            'Immediate one-on-one tutoring intervention',
+            'Comprehensive diagnostic assessment',
+            'Modified curriculum requirements',
+            'Daily check-ins and progress monitoring',
+            'Additional practice assignments with immediate feedback'
+        ])
+    elif average_score < 65:
+        actions.extend([
+            'Weekly tutoring sessions',
+            'Targeted practice on weak areas',
+            'Study group participation',
+            'Increased formative assessments',
+            'Peer mentorship assignment'
+        ])
+    else:
+        actions.extend([
+            'Weekly progress monitoring',
+            'Targeted practice exercises',
+            'Study skill enhancement',
+            'Exam preparation workshops'
+        ])
+
+    # Add course-specific actions
+    if 'Math' in course_name:
+        actions.append('Step-by-step problem-solving techniques')
+        actions.append('Math concept visualization tools')
+    elif 'English' in course_name or 'Language' in course_name:
+        actions.append('Reading comprehension strategies')
+        actions.append('Writing practice with feedback')
+    elif 'Science' in course_name:
+        actions.append('Laboratory practice sessions')
+        actions.append('Concept mapping for complex topics')
+
+    return actions[:6]  # Limit to 6 actions
+
+
+def generate_course_resources(course_name, average_score):
+    """Generate course-specific learning resources"""
+    resources = []
+
+    # General resources
+    resources.extend([
+        f'YouTube: {course_name} tutorial videos',
+        f'Khan Academy {course_name} resources',
+        'Online practice problems and exercises',
+        'Textbook study guides and supplements'
+    ])
+
+    # Performance-specific resources
+    if average_score < 60:
+        resources.append('Remedial learning materials')
+        resources.append('Step-by-step video tutorials')
+    elif average_score < 75:
+        resources.append('Intermediate practice materials')
+        resources.append('Concept reinforcement exercises')
+    else:
+        resources.append('Advanced practice challenges')
+        resources.append('Extension activities')
+
+    return resources[:5]  # Limit to 5 resources
+
+
+@login_required
+def my_ai_analysis(request):
+    """Student personal AI analysis page"""
+    # Ensure the user is a student
+    if request.user.role != 'student':
+        messages.error(request, 'This page is only available for students.')
+        return redirect('students:index')
+
+    try:
+        student = request.user.student
+    except Student.DoesNotExist:
+        messages.error(request, 'Student profile not found.')
+        return redirect('students:index')
+
+    # Get recent analyses for this student
+    from ai_analysis.models import StudentAnalysis
+    recent_analyses = StudentAnalysis.objects.filter(
+        student=student,
+        status='completed'
+    ).order_by('-created_at')[:5]
+
+    # Get academic stats
+    student_scores = Score.objects.filter(student=student)
+    total_scores = student_scores.count()
+    avg_score = student_scores.aggregate(avg=Avg('score'))['avg'] or 0
+
+    context = {
+        'student': student,
+        'recent_analyses': recent_analyses,
+        'total_scores': total_scores,
+        'average_score': round(avg_score, 1),
+    }
+
+    return render(request, 'students/my_ai_analysis.html', context)
